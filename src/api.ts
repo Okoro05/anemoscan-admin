@@ -31,15 +31,23 @@ export type Stats = {
   averageAnemiaProbability: number | null
 }
 
+let adminCsrfToken = ''
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API_URL}${path}`, {
     credentials: 'include',
     ...init,
     headers: {
       'Content-Type': 'application/json',
+      ...(adminCsrfToken ? { 'X-CSRF-Token': adminCsrfToken } : {}),
       ...(init?.headers || {}),
     },
   })
+
+  // The API exposes this header only to the configured frontend origin.
+  // This avoids trying to read a cookie scoped to the separate Render host.
+  const freshToken = response.headers.get('X-CSRF-Token')
+  if (freshToken) adminCsrfToken = freshToken
 
   if (!response.ok) {
     let message = `Request failed (${response.status})`
@@ -79,10 +87,6 @@ async function download(path: string, filename: string): Promise<void> {
   URL.revokeObjectURL(url)
 }
 
-function csrfToken(): string {
-  return document.cookie.split('; ').find((item) => item.startsWith('anemoscan_admin_csrf='))?.split('=')[1] || ''
-}
-
 export const adminApi = {
   login: (username: string, password: string) =>
     request<{ authenticated: boolean; username: string }>('/api/admin/login', {
@@ -93,7 +97,6 @@ export const adminApi = {
   logout: () =>
     request<{ authenticated: boolean }>('/api/admin/logout', {
       method: 'POST',
-      headers: { 'X-CSRF-Token': csrfToken() },
     }),
   stats: () => request<Stats>('/api/admin/stats'),
   captures: (q: string, result: string, offset = 0) =>
@@ -103,7 +106,6 @@ export const adminApi = {
   deleteCapture: (id: number) =>
     request<void>(`/api/admin/captures/${id}`, {
       method: 'DELETE',
-      headers: { 'X-CSRF-Token': csrfToken() },
     }),
   imageUrl: (id: number) => `${API_URL}/api/admin/captures/${id}/image`,
   exportUrl: () => `${API_URL}/api/admin/export`,
